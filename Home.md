@@ -1,0 +1,100 @@
+This wiki write detail about patch which is created by me.
+
+## support exists_subquery (in exists_subquery branch)
+
+大きな追加・変更点は2点です。
+
+### Rewrite EXISTS subquery(in WHERE clause) to LATERAL subquery(in FROM clause)
+
+add new fuction called rewrite_query_for_exists_subquery().
+
+```
+SELECT t1.* 
+FROM test t1 
+WHERE EXISTS(SELECT 1 
+             FROM test2 t2 
+             WHERE t1.id = t2.id);
+```
+
+becames
+
+```
+SELECT t1.* 
+FROM test t1 ,
+     LATERAL(SELECT 1,COUNT(*) "__ivm_exists_count__" 
+             FROM test2 t2 
+             WHERE t1.id = t2.id 
+             HAVING __ivm_exists_count > 0) exist_query;
+```
+内部の処理の流れは、
+1. WHERE句(query->jointree->quals)から、EXISTS句のサブクエリノードを抽出.(要、再帰処理化)
+2. サブクエリノードのtargetlistにcount(*) AS "__ivm_exists_count__"を追加
+3. サブクエリをFROM句(query->jointree->fromlist)に追加
+4. サブクエリにHAVING句を追加(__ivm_exists_count__ > 0)
+5. サブクエリをWHERE句(query->jointree->quals)から削除
+
+triggerから呼び出されるIVM_immediate_maintenanceの最初にqueryをこの関数でrewriteする。
+IVM_immediate_maintenanceの
+  rewrittenは、差分のtemptable作成に使用
+  rewritten2は、差分のtemptableを使ったmatviewの更新に使用
+(ここは既存と同様)
+
+
+
+#### __ivm_exists_count__
+exists句内の条件を満たしたか判断するために、__ivm_exists_countを追加しています。
+差分計算時にこの__ivm_exists_count__について(counting algorithmのより)差分計算することで、exists句の条件を継続して満たしているか判断します。
+そのため、`CreateIvmTrigger`や`CreateIvmTriggersOnBaseTables`、`apply_delta`にcount列名(`__ivm_count__` or `__ivm_exists_cout__`)を追加しています。
+
+rewrite_query_for_counting_and_aggregation()のrewrite処理にも__ivm_exists_count__を追加。
+
+また、隠しカラムが増えるため、Rwrite処理のApplyRetrieveRuleにも処理を追加しています。
+
+
+### CREATE INCREMENTAL MATERALIZED VIEWのチェック制約
+サブクエリがあった場合、EXISTS句であればエラーを返さないよう修正
+
+
+
+### support subquery in FROM clause
+
+This is needed for LATERAL subquery which is created by EXISTS subquery.
+
+#### CreateIVMTriggersOnBaseTables
+basetableのrelidを取得するので、rteにサブクエリがあった場合は、再帰的にサブクエリ内も探索するように修正
+
+#### rewrite_query_for_preupdate_state
+更新前テーブル(xmin < trigger_xid OR (xmin = trigger_xmin && cmin < trigger_cmin))を取得し、basetableを置き換える処理。
+
+更新前テーブルの位置の探索をsubqueryの階層構造に対応するために再帰処理化。
+再帰処理化するに伴い、stack_depthが足りなくなりがちだったため、内部の2重loopの順番を変更。
+
+また、このときbase_Tableの位置情報を、MV_TriggerTableのrte_indexes(int型)に記録していたが、subqueryの階層構造を考慮すると、値一つでは位置情報を特定できないため、intのリストに変更。
+
+#### calc_delta()
+サブクエリに対応していなかったため、サブクエリに対応するように修正
+rte配下にsubqueryがあってもindexをLISTを使って探索し、basetableを見つける。
+
+#### register_delta_ENRs()
+query内にbase tableがある場合、空のENRを作成する。
+query内にサブクエリがあった場合にもbase tableを探索できるよう再帰的な関数(checkQueryHasRtable_walker)を追加。
+
+## 現状の制約
+
+### 対応していないパターンへのチェック処理がない
+
+これはもちろん追加予定です。
+subqueryに対しても、EXISTSもしくはFROM句の単純なsubqueryのみを許可する必要があります。
+FROM句のsubqueryに対するチェック制約が正確にできていない可能性があるので調査予定(おそらくT_SubPlan扱いなのではなかろうか)
+
+
+### WHERE句の条件は、EXISTS句のみ
+AND条件で他の条件は追加できるように修正予定。OR条件は、複雑になるので今のところ無理。
+また、現状はEXISTS句は一つしか使えない。(これは、__ivm_exists_count__という固定カラムを使っているため)
+
+### FROM句のsubqueryはシンプルなもののみ
+集約やGROUP, (DISTINCT, LIMIT/OFFSET)などpull up できないものは使えないと思われる
+
+### EXISTS句内で定義されているテーブルがEXISTS句の外にあると予期せぬ動作をする。
+これは、現状ベーステーブルの差分計算時に条件を付けずに__ivm_count__の代わりに__ivm_exists_count__を使っているのが原因です。
+apply_delta時に対象のtableの位置が"LATERAL subquery"内だった場合のみ__ivm_exists_count__を使うように条件を変更すれば問題ないかと思います。
