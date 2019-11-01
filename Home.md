@@ -98,3 +98,5 @@ AND条件で他の条件は追加できるように修正予定。OR条件は、
 ### EXISTS句内で定義されているテーブルがEXISTS句の外にあると予期せぬ動作をする。
 これは、現状ベーステーブルの差分計算時に条件を付けずに__ivm_count__の代わりに__ivm_exists_count__を使っているのが原因です。
 apply_delta時に対象のtableの位置が"LATERAL subquery"内だった場合のみ__ivm_exists_count__を使うように条件を変更すれば問題ないかと思います。
+
+### targetlistにサブクエリは使えない
