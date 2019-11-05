@@ -93,7 +93,7 @@ AND条件で他の条件は追加できるように修正予定。OR条件は、
 また、現状はEXISTS句は一つしか使えない。(これは、__ivm_exists_count__という固定カラムを使っているため)
 
 **2019/11/05 追記**
-以下のpatchにより、AND条件は利用可能。
+以下のpatchにより、AND条件は利用可能。<br/>
 https://github.com/thoshiai/pgsql-ivm/commit/6799a6cd03155ccfe5a3ca2d265b5ca559f2c244
 
 ### FROM句のsubqueryはシンプルなもののみ
