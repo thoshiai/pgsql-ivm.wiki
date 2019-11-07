@@ -91,6 +91,8 @@ query内にサブクエリがあった場合にもbase tableを探索できる�
 subqueryに対しても、EXISTSもしくはFROM句の単純なsubqueryのみを許可する必要があります。
 FROM句のsubqueryに対するチェック制約が正確にできていない可能性があるので調査予定(おそらくT_SubPlan扱いなのではなかろうか)
 
+### FROM句のsubqueryはシンプルなもののみ
+集約やGROUP, (DISTINCT, LIMIT/OFFSET)などpull up できないものは使えないと思われる
 
 ### WHERE句の条件は、EXISTS句のみ
 AND条件で他の条件は追加できるように修正予定。OR条件は、複雑になるので今のところ無理。
@@ -100,8 +102,6 @@ AND条件で他の条件は追加できるように修正予定。OR条件は、
 以下のpatchにより、AND条件は利用可能。<br/>
 https://github.com/thoshiai/pgsql-ivm/commit/6799a6cd03155ccfe5a3ca2d265b5ca559f2c244
 
-### FROM句のsubqueryはシンプルなもののみ
-集約やGROUP, (DISTINCT, LIMIT/OFFSET)などpull up できないものは使えないと思われる
 
 ### EXISTS句内で定義されているテーブルがEXISTS句の外にあると予期せぬ動作をする。
 これは、現状ベーステーブルの差分計算時に条件を付けずに__ivm_count__の代わりに__ivm_exists_count__を使っているのが原因です。
