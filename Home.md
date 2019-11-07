@@ -67,7 +67,7 @@ IVM_immediate_maintenanceの
 exists句内の条件を満たしたか判断するために、__ivm_exists_count__を追加しています。
 差分計算時にこの__ivm_exists_count__について(counting algorithmのより)差分計算することで、exists句の条件を継続して満たしているか判断します。
 EXISTS句を複数個使用できるよう、列名は__ivm_exists_count_X__とした。Xは 0以上～EXISTS句の数まで。
-`apply_delta`時には、差分を計算したRTEが`__ivm_exists_cout_X__`を持っていた場合、__ivm_count__の代わりにそれの列名を使用してcounting algorithmを行う。
+`apply_delta`時には、差分を計算したRTEが`__ivm_exists_cout_X__`を持っていた場合、__ivm_count__の代わりにそれの列名を使用して差分適用を行う。
 `apply_delta`で差分反映前にcount列を確認することで、FROM句とEXISTS句に同じテーブルが使われていても、それぞれ適切なcount列を使用して処理できる。
 
 
