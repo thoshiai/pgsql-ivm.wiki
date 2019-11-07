@@ -104,18 +104,38 @@ rte配下にsubqueryがあってもindexをLISTを使って探索し、basetable
 query内にbase tableがある場合、空のENRを作成する。
 query内にサブクエリがあった場合にもbase tableを探索できるよう再帰的な関数(checkQueryHasRtable_walker)を追加。
 
-## 現状の制約
+## 制約
 
-### 対応していないパターンへのチェック処理がない
+### targetlistにサブクエリは使えない
+もともとからある制約。Oracleも同様。
+
+### FROM句のsubqueryはシンプルなもののみ
+集約やGROUP, (DISTINCT, LIMIT/OFFSET)などpull up できないものは使えない。
+
+### 集約関数と一緒に使用できない
+この手法では、主テーブルの結合キーごとに__ivm_exisits_count__を追加することにより、EXISTSの条件を満たしているかを判断している。
+そのため、主クエリで集約関数を使用した場合、集約により複数行が1行に統合されるため、各行ごとにある__ivm_exists_count__の情報が消えてしまうため、差分更新が正常にできなくなる。
+
+### EXISTSはWHERE句のAND配下でのみ使用可能
+ORやNOT条件内でEXISTS条件を使用することはできない。
+
+### WHERE句のサブクエリ内でサブクエリは使用できない
+現状だとEXISTSのみ対応しているので、EXISTS内でEXISTSは使用できない。
+
+
+
+## 現状の課題
+### ~~対応していないパターンへのチェック処理がない~~ 反映済
 
 これはもちろん追加予定です。
 subqueryに対しても、EXISTSもしくはFROM句の単純なsubqueryのみを許可する必要があります。
 FROM句のsubqueryに対するチェック制約が正確にできていない可能性があるので調査予定(おそらくT_SubPlan扱いなのではなかろうか)
 
-### FROM句のsubqueryはシンプルなもののみ
-集約やGROUP, (DISTINCT, LIMIT/OFFSET)などpull up できないものは使えないと思われる
+**2019/11/07 追記** <br/>
+以下のパッチで制約のチェック処理およびテストを追加<br/>
+https://github.com/thoshiai/pgsql-ivm/commit/f8cb480fe2b2279f89a011a9d5650926074fe064
 
-### WHERE句の条件は、EXISTS句のみ
+### ~~WHERE句の条件は、EXISTS句のみ~~ 反映済
 AND条件で他の条件は追加できるように修正予定。OR条件は、複雑になるので今のところ無理。
 また、現状はEXISTS句は一つしか使えない。(これは、__ivm_exists_count__という固定カラムを使っているため)
 
@@ -124,7 +144,7 @@ AND条件で他の条件は追加できるように修正予定。OR条件は、
 https://github.com/thoshiai/pgsql-ivm/commit/6799a6cd03155ccfe5a3ca2d265b5ca559f2c244
 
 
-### EXISTS句内で定義されているテーブルがEXISTS句の外にあると予期せぬ動作をする。
+### ~~EXISTS句内で定義されているテーブルがEXISTS句の外にあると予期せぬ動作をする。~~ 反映済
 これは、現状ベーステーブルの差分計算時に条件を付けずに__ivm_count__の代わりに__ivm_exists_count__を使っているのが原因です。
 apply_delta時に対象のtableの位置が"LATERAL subquery"内だった場合のみ__ivm_exists_count__を使うように条件を変更すれば問題ないかと思います。
 
@@ -132,9 +152,3 @@ apply_delta時に対象のtableの位置が"LATERAL subquery"内だった場合�
 以下のpatchにより、EXISTS句内と同じテーブルをFROｍ句で可能に
 https://github.com/thoshiai/pgsql-ivm/commit/ddfb1cbd949b4c7639e45cebc4d909e958e59259
 
-### targetlistにサブクエリは使えない
-
-### 集約関数と一緒に使用できない
-
-この手法では、主テーブルの結合キーごとに__ivm_exisits_count__を追加することにより、EXISTSの条件を満たしているかを判断している。
-そのため、主クエリで集約関数を使用した場合、集約により複数行が1行に統合されるため、各行ごとにある__ivm_exists_count__の情報が消えてしまうため、差分更新が正常にできなくなる。
