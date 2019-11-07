@@ -21,17 +21,18 @@ becames
 ```
 SELECT t1.* 
 FROM test t1 ,
-     LATERAL(SELECT 1,COUNT(*) "__ivm_exists_count__" 
+     LATERAL(SELECT 1,COUNT(*) "__ivm_exists_count_0__" 
              FROM test2 t2 
              WHERE t1.id = t2.id 
-             HAVING __ivm_exists_count > 0) exist_query;
+             HAVING __ivm_exists_count_0__ > 0) exist_query;
 ```
 内部の処理の流れは、
-1. WHERE句(query->jointree->quals)から、EXISTS句のサブクエリノードを抽出.(要、再帰処理化)
-2. サブクエリノードのtargetlistにcount(*) AS "__ivm_exists_count__"を追加
+1. WHERE句(query->jointree->quals)から、EXISTS句のサブクエリノードを抽出.(再帰処理化)
+2. サブクエリノードのtargetlistにcount(*) AS "__ivm_exists_count_X__"を追加
 3. サブクエリをFROM句(query->jointree->fromlist)に追加
 4. サブクエリにHAVING句を追加(__ivm_exists_count__ > 0)
-5. サブクエリをWHERE句(query->jointree->quals)から削除
+5. WHERE句のサブクエリ部分を trueに置き換える<br/>
+　　WHERE EXISTS(...)　→ WHERE true
 
 triggerから呼び出されるIVM_immediate_maintenanceの最初にqueryをこの関数でrewriteする。
 IVM_immediate_maintenanceの
@@ -42,9 +43,12 @@ IVM_immediate_maintenanceの
 
 
 #### __ivm_exists_count__
-exists句内の条件を満たしたか判断するために、__ivm_exists_countを追加しています。
+exists句内の条件を満たしたか判断するために、__ivm_exists_count__を追加しています。
 差分計算時にこの__ivm_exists_count__について(counting algorithmのより)差分計算することで、exists句の条件を継続して満たしているか判断します。
-そのため、`CreateIvmTrigger`や`CreateIvmTriggersOnBaseTables`、`apply_delta`にcount列名(`__ivm_count__` or `__ivm_exists_cout__`)を追加しています。
+EXISTS句を複数個使用できるよう、列名は__ivm_exists_count_X__とした。Xは 0以上～EXISTS句の数まで。
+`apply_delta`時には、差分を計算したRTEが`__ivm_exists_cout_X__`を持っていた場合、__ivm_count__の代わりにそれの列名を使用してcounting algorithmを行う。
+`apply_delta`で差分反映前にcount列を確認することで、FROM句とEXISTS句に同じテーブルが使われていても、それぞれ適切なcount列を使用して処理できる。
+
 
 rewrite_query_for_counting_and_aggregation()のrewrite処理にも__ivm_exists_count__を追加。
 
@@ -92,7 +96,7 @@ FROM句のsubqueryに対するチェック制約が正確にできていない�
 AND条件で他の条件は追加できるように修正予定。OR条件は、複雑になるので今のところ無理。
 また、現状はEXISTS句は一つしか使えない。(これは、__ivm_exists_count__という固定カラムを使っているため)
 
-**2019/11/05 追記**
+**2019/11/05 追記** <br/>
 以下のpatchにより、AND条件は利用可能。<br/>
 https://github.com/thoshiai/pgsql-ivm/commit/6799a6cd03155ccfe5a3ca2d265b5ca559f2c244
 
@@ -102,6 +106,10 @@ https://github.com/thoshiai/pgsql-ivm/commit/6799a6cd03155ccfe5a3ca2d265b5ca559f
 ### EXISTS句内で定義されているテーブルがEXISTS句の外にあると予期せぬ動作をする。
 これは、現状ベーステーブルの差分計算時に条件を付けずに__ivm_count__の代わりに__ivm_exists_count__を使っているのが原因です。
 apply_delta時に対象のtableの位置が"LATERAL subquery"内だった場合のみ__ivm_exists_count__を使うように条件を変更すれば問題ないかと思います。
+
+** 2019/11/07 追記** <br/>
+以下のpatchにより、EXISTS句内と同じテーブルをFROｍ句で可能に
+https://github.com/thoshiai/pgsql-ivm/commit/ddfb1cbd949b4c7639e45cebc4d909e958e59259
 
 ### targetlistにサブクエリは使えない
 
