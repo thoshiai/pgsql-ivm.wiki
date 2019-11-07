@@ -1,5 +1,26 @@
 This wiki write detail about patch which is created by me.
 
+# できること
+
+## EXISTS句を使ったサブクエリの処理
+SELECT * FROM s WHERE EXISTS(SELECT 1 FROM r WHERE s.id = r.id);
+
+###　WHERE句はEXISTS条件はAND条件で使われている場合のみ可能
+いい例：<br/>
+WHERE EXISTS(...) AND id > 100;<br/>
+WHERE (EXISTS(...) AND id > 100) AND num = 50;<br/>
+だめな例：<br/>
+WHERE EXISTS(....) OR id >100;<br/>
+WHERE (EXISTS(...) OR num = 50) AND id > 100;<br/>
+
+### EXISTS句で使用したテーブルと同じテーブルを主問い合わせのFROM句で使用可能
+SELECT * FROM s main_s WHERE EXISTS(SELECT 1 FROM s sub_s WHERE main_s.id = sub_s.id)
+
+## FROM句のシンプルなサブクエリの使用
+SELECT s.*, r.name FROM s , (SELECT r.name FROM r WHERE r.id > 100) WHERE s.id = r.id;
+
+# メモ
+
 ## support exists_subquery (in exists_subquery branch)
 
 大きな追加・変更点は2点です。
