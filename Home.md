@@ -78,9 +78,20 @@ IVM_immediate_maintenanceの
 
 
 #### __ivm_exists_count__
-exists句内の条件を満たしたか判断するために、__ivm_exists_count__を追加しています。
-差分計算時にこの__ivm_exists_count__について(counting algorithmのより)差分計算することで、exists句の条件を継続して満たしているか判断します。<br>
-EXISTS句の条件はつまり、行数(count)が > 0 であるという条件と同義であるため、countをサブクエリ内に追加しその値をもとに、EXISTS条件のtrue/falseを判断する。
+exists句内の条件を満たしたか判断するために、__ivm_exists_count__を追加しています。<br/>
+差分計算時にこの__ivm_exists_count__について(counting algorithmの処理により)差分計算することで、exists句の条件を継続して満たしているか判断します。<br/>
+
+EXISTS句の条件はつまり、サブクエリの結果行数(count)が > 0 であるという条件と同義であるため、countをサブクエリ内に追加しその値をもとに、EXISTS条件のtrue/falseを判断する。
+
+通常のIMMV
+* ivm_count > 0であれば、ivm_countの数だけMV上に重複タプルがあるので、その分表示
+* 0になると、行が無くなるので、mvから削除
+
+EXJSTSの場合：
+* ivm_exists_count > 0 であれば、EXISTS句の条件を満たしているので1行だけ表示
+* 0になると、EXISTS条件を満たしていないのでmvから削除
+
+
 
 EXISTS句を複数個使用できるよう、列名は__ivm_exists_count_X__とした。Xは 0以上～EXISTS句の数まで。
 `apply_delta`時には、差分を計算したRTEが`__ivm_exists_cout_X__`を持っていた場合、__ivm_count__の代わりにそれの列名を使用して差分適用を行う。
@@ -122,21 +133,26 @@ query内にサブクエリがあった場合にもbase tableを探索できる�
 
 ## 制約
 
-### targetlistにサブクエリは使えない
+### サブクエリ対応
+
+#### targetlistにサブクエリは使えない
 もともとからある制約。Oracleも同様。
 
-### FROM句のsubqueryはシンプルなもののみ
+#### FROM句のsubqueryはシンプルなもののみ
 集約やGROUP, (DISTINCT, LIMIT/OFFSET)などpull up できないものは使えない。
 
-### 集約関数と一緒に使用できない
+#### WHERE句のサブクエリ内でサブクエリは使用できない
+現状だとEXISTSのみ対応しているので、EXISTS内でEXISTSは使用できない。
+
+### EXISTS句
+
+#### 集約関数と一緒に使用できない
 この手法では、主テーブルの結合キーごとに__ivm_exisits_count__を追加することにより、EXISTSの条件を満たしているかを判断している。
 そのため、主クエリで集約関数を使用した場合、集約により複数行が1行に統合されるため、各行ごとにある__ivm_exists_count__の情報が消えてしまうため、差分更新が正常にできなくなる。
 
-### EXISTSはWHERE句のAND配下でのみ使用可能
+#### EXISTSはWHERE句のAND配下でのみ使用可能
 ORやNOT条件内でEXISTS条件を使用することはできない。
 
-### WHERE句のサブクエリ内でサブクエリは使用できない
-現状だとEXISTSのみ対応しているので、EXISTS内でEXISTSは使用できない。
 
 
 
