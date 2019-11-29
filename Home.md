@@ -2,10 +2,29 @@ This wiki write detail about patch which is created by me.
 
 # できること
 
+## FROM句のシンプルなサブクエリの使用
+
+SELECT s.*, r.name FROM s , (SELECT r.name FROM r WHERE r.id > 100) WHERE s.id = r.id;
+
+### WHERE句の主クエリと独立しているサブクエリは対応していない
+
+SELECT s.* FROM s WHERE s.id IN (SELECT r.id FROM r WHERE r.value > 100);<br>
+
+もし実装するとしたら、
+* サブクエリ内は毎回フルで再計算する
+* サブクエリのマテリアライズド・ビューのようなものを用意し、まずサブクエリの増分リフレッシュを行い、その結果で主マテリアライズド・ビューの増分リフレッシュをする(多段マテリアライズド・ビューのような形)
+
 ## EXISTS句を使ったサブクエリの処理
+
 SELECT * FROM s WHERE EXISTS(SELECT 1 FROM r WHERE s.id = r.id);
 
+## 対応しているパターン
+
+### EXISTS句で使用したテーブルと同じテーブルを主問い合わせのFROM句で使用可能
+SELECT * FROM s main_s WHERE EXISTS(SELECT 1 FROM s sub_s WHERE main_s.id = sub_s.id)
+
 ###　WHERE句はEXISTS条件はAND条件で使われている場合のみ可能
+
 いい例：<br/>
 WHERE EXISTS(...) AND id > 100;<br/>
 WHERE (EXISTS(...) AND id > 100) AND num = 50;<br/>
@@ -13,13 +32,9 @@ WHERE (EXISTS(...) AND id > 100) AND num = 50;<br/>
 WHERE EXISTS(....) OR id >100;<br/>
 WHERE (EXISTS(...) OR num = 50) AND id > 100;<br/>
 
-### EXISTS句で使用したテーブルと同じテーブルを主問い合わせのFROM句で使用可能
-SELECT * FROM s main_s WHERE EXISTS(SELECT 1 FROM s sub_s WHERE main_s.id = sub_s.id)
 
-## FROM句のシンプルなサブクエリの使用
-SELECT s.*, r.name FROM s , (SELECT r.name FROM r WHERE r.id > 100) WHERE s.id = r.id;
 
-# メモ
+# 実装面でのメモ
 
 ## support exists_subquery (in exists_subquery branch)
 
@@ -27,7 +42,7 @@ SELECT s.*, r.name FROM s , (SELECT r.name FROM r WHERE r.id > 100) WHERE s.id =
 
 ### Rewrite EXISTS subquery(in WHERE clause) to LATERAL subquery(in FROM clause)
 
-add new fuction called rewrite_query_for_exists_subquery().
+add new function called rewrite_query_for_exists_subquery().
 
 ```
 SELECT t1.* 
@@ -52,8 +67,7 @@ FROM test t1 ,
 2. サブクエリノードのtargetlistにcount(*) AS "__ivm_exists_count_X__"を追加
 3. サブクエリをFROM句(query->jointree->fromlist)に追加
 4. サブクエリにHAVING句を追加(__ivm_exists_count__ > 0)
-5. WHERE句のサブクエリ部分を trueに置き換える<br/>
-　　WHERE EXISTS(...)　→ WHERE true
+5. WHERE句のサブクエリ部分を 取り除く<br/>
 
 triggerから呼び出されるIVM_immediate_maintenanceの最初にqueryをこの関数でrewriteする。
 IVM_immediate_maintenanceの
@@ -65,7 +79,9 @@ IVM_immediate_maintenanceの
 
 #### __ivm_exists_count__
 exists句内の条件を満たしたか判断するために、__ivm_exists_count__を追加しています。
-差分計算時にこの__ivm_exists_count__について(counting algorithmのより)差分計算することで、exists句の条件を継続して満たしているか判断します。
+差分計算時にこの__ivm_exists_count__について(counting algorithmのより)差分計算することで、exists句の条件を継続して満たしているか判断します。<br>
+EXISTS句の条件はつまり、行数(count)が > 0 であるという条件と同義であるため、countをサブクエリ内に追加しその値をもとに、EXISTS条件のtrue/falseを判断する。
+
 EXISTS句を複数個使用できるよう、列名は__ivm_exists_count_X__とした。Xは 0以上～EXISTS句の数まで。
 `apply_delta`時には、差分を計算したRTEが`__ivm_exists_cout_X__`を持っていた場合、__ivm_count__の代わりにそれの列名を使用して差分適用を行う。
 `apply_delta`で差分反映前にcount列を確認することで、FROM句とEXISTS句に同じテーブルが使われていても、それぞれ適切なcount列を使用して処理できる。
