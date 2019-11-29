@@ -55,7 +55,7 @@ WHERE EXISTS(SELECT 1
 becames
 
 ```
-SELECT t1.* 
+SELECT t1.* , _exist_query."_ivm_exists_count_0__"
 FROM test t1 ,
      LATERAL(SELECT 1,COUNT(*) "__ivm_exists_count_0__" 
              FROM test2 t2 
